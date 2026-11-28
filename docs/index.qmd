@@ -409,7 +409,7 @@ ggplot(meangrowth_year, aes(x = Year, y = mean_growth, color = `Container Type`)
 On average, TP had the tallest total tree height during the outplant component duration (four years). \*Linear mixed modeling is in progress to investigate statistical significance over a span of all days since the outplant date.
 :::
 
-### Relative Epicotyl Growth Rate (RGR)
+### Relative Growth Rate (RGR)
 
 Relative growth rate equation was calculated by taking the difference of the final total height and the first total height at outplant, divided by the number of days between first and last monitoring days.
 
@@ -576,7 +576,7 @@ dunntotal <- totalbio |>
 print(dunntotal)
 ```
 
-CC treatment had the statistically smallest total biomass compared to BB and TP.
+CC treatment had a significantly smaller total biomass compared to TP, but no statistical difference in total biomass compared to BB.
 
 ```{r}
 #| label: total-biomass
