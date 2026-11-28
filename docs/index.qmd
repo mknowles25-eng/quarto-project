@@ -71,11 +71,9 @@ Following the nursery monitoring component, 42 live seedlings (14 from each cont
 
 ### **Biomass Component**
 
-Following the nursery monitoring component, an additional 42 live seedlings (14 from each container treatment) were randomly selected to be sacrificed for above- and below-ground biomass calculations. Each plant was thoroughly rinsed off with freshwater, removing attached substrate over a 1.5 mm sieve to collect any fine roots, then dissected into separate parts: stem, leaves, and roots. All dissected components of each plant for each container type were weighed prior to desiccation ("wet mass") then dried in a convection oven set at 70°C for 72 hours. Following thorough desiccation, each component of every plant was re-weighed with the same analytic scale in a tarred sample crucible.
+Following the nursery monitoring component, an additional 42 live seedlings (14 from each container treatment) were randomly selected to be sacrificed for above- and below-ground biomass calculations. Each plant was thoroughly rinsed off with freshwater, removing attached substrate over a 1.5 mm sieve to collect any fine roots, then dissected into separate parts: stem, leaves, and roots. All dissected components of each plant for each container type were weighed prior to desiccation ("wet mass") then dried in a convection oven set at 70°C for 72 hours. Following thorough desiccation, each component of every plant was re-weighed with the same analytic scale in a tared sample crucible.
 
-## Container Experiment Map
-
-![](images/layout.jpg){.lightbox fig-align="center" width="50%"}
+![](images/Layout.jpg){.lightbox fig-align="center"}
 
 ## Preliminary Results
 
@@ -335,7 +333,7 @@ ggplot(RGR, aes(x = `Treatment_fixed.x`, y= rgr,
 
 For this analysis, we used the Kaplan-Meier Survival Curve and logRank post-hoc test to analyze if and which container type had an effect on RHMA seedling mortality once outplanted. \*Note: this analysis was processed by a co-researcher and code has not yet been shared.
 
-![](images/km-outplant.png){.lightbox fig-align="center" width="50%"}
+![](images/km-outplant.png){.lightbox fig-align="center"}
 
 ::: callout-tip
 #### Interpretation (credit to KR)
