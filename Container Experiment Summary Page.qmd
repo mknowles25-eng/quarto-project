@@ -1,0 +1,661 @@
+---
+title: "Container Experiment Summary Page"
+author: "Myra Knowles"
+date: today
+format: 
+  html:
+    theme: united
+    toc: true
+    number-sections: false
+    code-fold: show
+editor: visual
+editor_options: 
+  chunk_output_type: console
+---
+
+```{r}
+#| label: setup
+#| message: false
+#| warning: false
+#| results: markup
+#| echo: false
+
+# Loading all required analysis libraries
+library(readr)
+library(readxl)
+library(dplyr)
+library(tidyverse)
+library(plotrix)
+library(ggdist)
+library(ggpubr)
+library(car)
+library(rstatix)
+library(dunn.test)
+library(glmmTMB)
+library(emmeans)
+library(ARTool)
+library(lubridate)
+
+nursery <- read_csv("data/UpdatedContainerNurseryData9.2.26.csv")
+biomass <- read_csv("data/Below Ground Biomass Project Raw Data - Wet vs Dry.csv")
+outplant <- read_csv("data/ZombieFreeOutplant.csv")
+```
+
+## Project Background
+
+In 2021, the GRROE USVI Mangroves Lab of the U.S. Virgin Islands initiated an experiment to analyze how container types influence the growth and survival of red mangroves (*Rhizophora mangle*) in a land-based nursery.
+
+**Container Types**:
+
+- Biodegradable cloth grow bags (f.k.a. bio-bag (BB))
+
+- Plastic cone-shaped containers (f.k.a. cone-tainer (CC))
+
+- Plastic 3-inch tree pot (f.k.a. tree pot (TP))
+
+### Special Note
+
+This is unpublished, unofficial data that is not authorized for public or research purposes. All displayed is property of the GRROE USVI Mangroves Lab.
+
+## Methodology
+
+180 *R. mangle* propagules were opportunistically collected from Compass Point in St. Thomas, United States Virgin Islands (USVI). The selected propagules were healthy, showed no obvious signs of predation, and had developing leaves and roots. 60 propagules were then designated to grow in one of the three container types in the GRROE USVI Mangroves land-based nursery at the University of the Virgin Islands (UVI).
+
+### **Nursery Component**
+
+The nursery portion of this experiment had a duration of eight months (September 2021 - May 2022). All 180 planted propagules were divided among six 45-gallon tanks under hard semi-transparent shades, with 10 individuals from each treatment per tank. Once a month over a span of 1-2 days on average, every plant was monitored for overall plant health, specific plant measurements (i.e. epicotyl length, leaf count), and vital status (survival).
+
+### **Outplant Component**
+
+Following the nursery monitoring component, 42 live seedlings (14 from each container treatment) were randomly selected and outplanted along the southern edge of Range Cay, a tidally-impacted coral-rubble shoal southeast of Brewers Bay in St. Thomas. In weekly then monthly intervals, the following metrics for each outplanted mangrove were collected: mortality, apical meristem color, total height (height from the substrate to the tip of tallest apical meristem, measured in centimeters), branch count, leaf count, and plant condition.
+
+### **Biomass Component**
+
+Following the nursery monitoring component, an additional 42 live seedlings (14 from each container treatment) were randomly selected to be sacrificed for above- and below-ground biomass calculations. Each plant was thoroughly rinsed off with freshwater, removing attached substrate over a 1.5 mm sieve to collect any fine roots, then dissected into separate parts: stem, leaves, and roots. All dissected components of each plant for each container type were weighed prior to desiccation ("wet mass") then dried in a convection oven set at 70°C for 72 hours. Following thorough desiccation, each component of every plant was re-weighed with the same analytic scale in a tarred sample crucible.
+
+## Container Experiment Map
+
+![](images/layout.jpg){.lightbox fig-align="center" width="50%"}
+
+## Preliminary Results
+
+:::::::::::::: panel-tabset
+## Nursery Component Analysis
+
+::::::: panel-tabset
+### Survivorship Curve
+
+For this analysis, we used the Kaplan-Meier Survival Curve and logRank post-hoc test to analyze if and which container type had an effect on RHMA seedling mortality.
+
+```{r}
+#| include: false
+
+#Required libraries
+library(survival)
+library(ggsurvfit)
+library(survminer)
+
+#I'm picking one date for each monitoring session, because sessions run across multiple days, going with the earliest date that trees were monitored
+session_dates <- nursery %>%
+  group_by(`Monitoring Session`) %>%
+  summarise(first_date = min(`Date Processed`, na.rm = TRUE)) %>%
+  ungroup()
+
+#Creating a dataframe from "nursery" that provides data needed to create the Kaplan-Meier
+km_dataframe<-nursery%>%
+  filter(is.na(Resprout))%>% #removing resprouted trees
+  arrange(`Propagule ID`, `Monitoring Session`) %>%
+  group_by(`Propagule ID`) %>%
+  summarise(
+    first_dead_session = ifelse(
+      any(`Dead/Alive` == "D"), #if there are any D
+      min(`Monitoring Session`[`Dead/Alive` == "D"]), #then select the lowest dead 
+      32),  #otherwise fill fist_dead_session column with 32 (survived all sessions)
+    km_dataframe = ifelse(  #make status
+      any(`Dead/Alive` == "D"), #then if there are any D in D/A
+      1,  #mark D as 1
+      0) , #if no D, A = 0
+    Treatment = first(Treatment_fixed))%>%  #treatment from fixed treatment column
+  ungroup()%>%
+  filter(!is.na(`Propagule ID`)) #removing NAs in propagule ID
+
+#Re-naming monitoring sessions for clarity 
+km_dataframe<-km_dataframe%>%
+  rename(`Monitoring Session`=first_dead_session)
+
+#Merging the re-named columns
+km_dataframe<-merge(session_dates, km_dataframe, by="Monitoring Session")
+
+#Time until classified as "D". Planting Day: 9/16/2021
+km_dataframe<-km_dataframe%>%
+  mutate(time=first_date-as.Date("2021-09-16"))
+
+#make Kaplan-Meier Curve from the survival object
+curve <- survfit(Surv(time, km_dataframe) ~ Treatment, data = km_dataframe)
+```
+
+```{r}
+#| label: km-nursery
+#| fig-cap: "Kaplan-Meier Curve of Survival in the Nursery"
+#| echo: false
+#| warning: false
+
+survfit2(Surv(time, km_dataframe) ~ Treatment, data = km_dataframe) |> 
+  ggsurvfit() +
+  add_confidence_interval() +
+  scale_color_manual(values = c("#7B19C1","#013a63","#009E73"))+
+  scale_fill_manual(values = c("#7B19C1","#013a63","#009E73"))+
+  add_risktable() +
+  add_pvalue() +
+  labs(x = "Days", y = "Overall Survival Probability")
+
+```
+
+```{r}
+#| echo: false
+
+#Testing for statistical difference between groups 
+logRank<-survdiff(Surv(time = time, event = km_dataframe) ~ Treatment, data = km_dataframe)
+
+logRank
+
+post_hoc <- pairwise_survdiff(Surv(time = time, event = km_dataframe) ~ Treatment, 
+                              data = km_dataframe, 
+                              p.adjust.method = "holm")
+print(post_hoc)
+```
+
+::: callout-tip
+## Interpretation of Statistical Significance
+
+The Log Rank test reveals that there was a significant difference in nursery survival across treatments, where CC had the highest statistical probability of survival.
+:::
+
+### Epicotyl Growth
+
+The analysis investigated the affect of container type on epicotyl elongation over eight months in the land-based nursery.
+
+::::: panel-tabset
+### Average Epicotyl Growth
+
+```{r}
+#| include: false
+
+MSnurseryupdate <- nursery %>%
+  mutate(CollectionDate = as.Date(`Date Processed`)) %>%
+  group_by(`Monitoring Session`) %>%
+  summarise(last_date = max(CollectionDate, na.rm = TRUE))
+
+nursery_joined <- nursery %>%
+  left_join(MSnurseryupdate, by = "Monitoring Session") %>%
+  select(`Monitoring Session`,`Date Processed`, last_date, `Processed by`:Resprout)%>% #this line adds last date from MS into data frame
+  mutate(StartDate = ymd("2021-09-16")) %>%
+  mutate(DaysInNursery = (last_date-StartDate)) #This makes count of days from start date!
+
+nursery_joined$`Monitoring Session`<- as.numeric(nursery_joined$`Monitoring Session`)
+nursery_joined$`Propagule ID` <- as.factor(nursery_joined$`Propagule ID`)
+nursery_joined$Treatment_fixed <- as.factor(nursery_joined$Treatment_fixed)
+nursery_joined$`Dead/Alive` <- as.factor(nursery_joined$`Dead/Alive`)
+nursery_joined$`Epicotyl length (cm)` <- as.numeric(nursery_joined$`Epicotyl length (cm)`)
+nursery_joined$`Date Processed` <-as.Date(nursery_joined$`Date Processed`)
+
+epicotyl_averages <- nursery_joined %>%
+  group_by(Treatment_fixed,`Monitoring Session`,DaysInNursery) %>%
+  filter(Treatment_fixed %in% c("BB", "CC", "TP")) %>%
+  filter(!is.na(`Propagule ID`)& `Dead/Alive` == "A") %>%
+  filter(is.na(Resprout)) %>%
+  #below would be choosing Monitoring Sessions where all living plants were monitored
+  #filter(`Monitoring Session` == "1" | `Monitoring Session` == "6" |
+  #        `Monitoring Session` == "16" | `Monitoring Session` == "31") %>% 
+  dplyr::summarise(
+    mean = mean(`Epicotyl length (cm)`, na.rm = TRUE),
+    sd = sd(`Epicotyl length (cm)`, na.rm = TRUE),
+    se = std.error(`Epicotyl length (cm)`))
+
+```
+
+```{r}
+#| label: average-epicotyl-growth-nursery
+#| fig-cap: "Average Epicotyl Growth based on Treatment Type in Nursery"
+#| echo: false
+#| warning: false
+
+ggplot(epicotyl_averages, aes(x = DaysInNursery, y = mean, color = Treatment_fixed))+
+  geom_line(position = position_dodge(0.1))+
+  geom_point(position = position_dodge(0.1), size = 2)+
+  geom_ribbon(
+    aes(ymin = mean - se, ymax = mean + se, fill = Treatment_fixed),
+    alpha = 0.2,
+    colour = NA)+
+  scale_fill_manual(values = c("BB" = "#7B19C1", "CC"= "#013a63","TP" ="#009E73")) +
+  scale_color_manual(values = c("BB" = "#7B19C1", "CC"= "#013a63","TP" ="#009E73"))+
+  labs(
+    x = "Days In Nursery",
+    y = "Mean Epicotyl Growth ± SE (cm)",
+    color = "Container Type",
+    fill = "Container Type") +
+  theme_minimal()
+```
+
+::: callout-tip
+## Visual Interpretation of Growth Trends
+
+On average, TP had the tallest epicotyl length during the nursery component. \*Linear mixed modeling is in progress to investigate statistical significance over a span of all days in the nursery.
+:::
+
+### Relative Epicotyl Growth Rate (RGR)
+
+Relative growth rate equation was calculated by taking the difference of the last epicotyl length and the first epicotyl length, divided by the number of days in the nursery.
+
+$$RGR = (length (cm)_f - length (cm)_i)/ 223  $$
+
+```{r}
+#| include: false
+
+#Identifying initial epicotyl lengths at the beginning of nursery monitoring
+first_height <- nursery_joined %>%
+  group_by(`Propagule ID`, Treatment_fixed,) %>%
+  filter(Treatment_fixed %in% c("BB", "CC", "TP")) %>%
+  filter(!is.na(`Propagule ID`)& `Dead/Alive` == "A") %>%
+  filter(last_date == "2021-09-27") %>%
+  summarise(firstheight = `Epicotyl length (cm)`)
+
+#Identifying final epicotyl lengths (adjusted to include all living, monitored mangroves (Monitoring Session 31))
+last_height <- nursery_joined %>%
+  group_by(`Propagule ID`, Treatment_fixed, ) %>%
+  filter(Treatment_fixed %in% c("BB", "CC", "TP")) %>%
+  filter(!is.na(`Propagule ID`)& `Dead/Alive` == "A") %>%
+  filter(last_date == "2022-04-27") %>% # Selected the nearest end date with the most alive, documented prop ids
+  summarise(lastheight = `Epicotyl length (cm)`)
+
+#Creating shared data frame to include initial and final epicotyl lengths
+heights <- first_height %>%
+  left_join(last_height, by = "Propagule ID")%>%
+  filter(!is.na(lastheight)) %>%
+  select(`Propagule ID`, `Treatment_fixed.x`, firstheight, lastheight)
+
+#Calculating relative growth rates
+RGR <- heights %>% 
+  mutate(rgr = (lastheight - firstheight)/223) #223 days is equivalent to Monitoring Session 31
+
+#Calculating relative growth rate averages
+rgr_averages <- RGR %>%
+  group_by(`Treatment_fixed.x`) %>%
+  dplyr::summarise(
+    mean = mean(rgr, na.rm = TRUE),
+    sd = sd(rgr, na.rm = TRUE),
+    se = std.error(rgr)) #library(plotrix)
+
+epicomparisons <- list(c("BB", "CC"), c("CC", "TP"), c("BB", "TP"))
+```
+
+```{r}
+#| echo: false
+
+rgravganova=aov(rgr~`Treatment_fixed.x`, data=RGR)
+
+summary(rgravganova) #p-value = 0.00322, SIGNIFICANT 
+
+tukeyrgr=TukeyHSD(rgravganova, p.adj="holm")
+print(tukeyrgr)
+```
+
+::: callout-tip
+## Interpretation of Statistical Significance
+
+The one-way ANOVA and TukeyHSD post-hoc test reveals that there was a significant difference in nursery survival across treatments, where TP had the highest relative epicotyl growth rate.
+:::
+
+```{r}
+#| label: rgr-nursery
+#| fig-cap: "Relative Epicotyl Growth Rate in the Nursery"
+#| echo: false
+#| warning: false
+
+ggplot(RGR, aes(x = `Treatment_fixed.x`, y= rgr, 
+                            fill = `Treatment_fixed.x`))+
+  geom_boxplot()+
+  geom_point(size = 1, width = 0.2, alpha = 0.5)+
+  stat_compare_means(comparisons = epicomparisons,
+                     label = "p.signif")+   #"p.signif" for *
+  scale_fill_manual(values = c("BB" = "#7B19C1", "CC"= "#013a63","TP" ="#009E73")) +
+  labs(x = "Container Type",
+       y = "Relative Growth Rate (cm/day)",
+       fill = "Container Type")+
+  theme(plot.title = element_text(hjust = 2)) +
+  theme_minimal()
+```
+:::::
+:::::::
+
+## Outplant Component Analysis
+
+::::::: panel-tabset
+### Survivorship Curve
+
+For this analysis, we used the Kaplan-Meier Survival Curve and logRank post-hoc test to analyze if and which container type had an effect on RHMA seedling mortality once outplanted. \*Note: this analysis was processed by a co-researcher and code has not yet been shared.
+
+![](images/km-outplant.png){.lightbox fig-align="center" width="50%"}
+
+::: callout-tip
+#### Interpretation (credit to KR)
+
+Survival post-outplant was highest in red mangroves grown in CC and TP in the nursery, but there was no significant difference across the three treatments (Log Rank Test, χ² = 1.40, *df* = 2, *p* = 0.50).
+:::
+
+### Total Tree Height
+
+The analysis investigated the affect of container type on total tree height once outplanted over a span of four years. Following investigations include average tree height over time (lmm in progress) and relative growth (total height) rate.
+
+::::: panel-tabset
+### Average Tree Growth (height)
+
+```{r}
+#| include: false
+
+outplant_updated <- outplant |> 
+  mutate(Alive_Dead = case_when(
+    `Dead/Alive/Dying` == "D" ~ "Dead",
+    `Dead/Alive/Dying` == "GONE" ~ "Dead",
+    .default = "Alive"))
+outplant_updated$Alive_Dead<-as.factor(outplant_updated$Alive_Dead)
+outplant_updated$`Date of Processing`<-mdy(outplant_updated$`Date of Processing`)
+
+#Yearly Growth Change (May 2022 - May 2026)
+unique(outplant_updated$`Date of Processing`)
+
+yearlygrowth <- outplant_updated |> 
+  filter(`Date of Processing` == "2022-05-22" | 
+           `Date of Processing` == "2023-05-25"| 
+           `Date of Processing` == "2024-05-30" |
+           `Date of Processing`=="2025-04-29" |
+           `Date of Processing`=="2025-05-21" | 
+           `Date of Processing`=="2025-05-22" |
+           `Date of Processing`=="2026-05-18") |> 
+  filter(Alive_Dead == "Alive") |> 
+  mutate(Year = year(`Date of Processing`))
+
+meangrowth_year <- yearlygrowth |> 
+  group_by(`Container Type`, Year) |> 
+  dplyr::summarise(
+    mean_growth = mean(TreeLength, na.rm = TRUE),
+    se_growth = std.error(TreeLength, na.rm = TRUE))
+
+```
+
+```{r}
+#| label: average-total-height-outplant
+#| fig-cap: "Average Total Height based on Treatment Type (Outplant)"
+#| echo: false
+#| warning: false
+
+ggplot(meangrowth_year, aes(x = Year, y = mean_growth, color = `Container Type`))+
+  geom_line(position = position_dodge(0.1))+
+  geom_point(position = position_dodge(0.1), size = 2)+
+  geom_errorbar(
+    aes(ymin = mean_growth - se_growth, ymax = mean_growth + se_growth, colour = `Container Type`),
+    width = 0.3)+
+  #scale_fill_manual(values = c("BB" = "#7B19C1", "CC"= "#013a63","TP" ="#009E73")) +
+  scale_color_manual(values = c("BB" = "#7B19C1", "CC"= "#013a63","TP" ="#009E73"))+
+  labs(
+    x = "Years",
+    y = "Mean Tree Height ± SE (cm)",
+    color = "Container Type",
+    fill = "Container Type") +
+  theme_minimal()
+```
+
+::: callout-tip
+## Visual Interpretation of Growth Trends
+
+On average, TP had the tallest total tree height during the outplant component duration (four years). \*Linear mixed modeling is in progress to investigate statistical significance over a span of all days since the outplant date.
+:::
+
+### Relative Epicotyl Growth Rate (RGR)
+
+Relative growth rate equation was calculated by taking the difference of the final total height and the first total height at outplant, divided by the number of days between first and last monitoring days.
+
+$$RGR = (length (cm)_f - length (cm)_i)/ 1459  $$
+
+```{r}
+#| include: false
+
+#Setting new data frame to simplify mortality - add to first R chunk of outplant section
+outplant_updated <- outplant |> 
+  mutate(Alive_Dead = case_when(
+    `Dead/Alive/Dying` == "D" ~ "Dead",
+    `Dead/Alive/Dying` == "GONE" ~ "Dead",
+    .default = "Alive"))
+outplant_updated$Alive_Dead<-as.factor(outplant_updated$Alive_Dead)
+outplant_updated$`Date of Processing`<-mdy(outplant_updated$`Date of Processing`)
+
+#Identifying initial tree heights at Outplant Date (05-20-2022) 
+outplant_height <- outplant_updated |> 
+  group_by(`Original Prop ID`, `Container Type`) |> 
+  filter(`Date of Processing` == "2022-05-20") |> 
+  summarise(outplantheight = TreeLength)
+nrow(outplant_height) #42 trees recorded
+
+#Identifying height of living trees at Year 1 (05-25-2023) -- 370 days since Outplant Date
+year1_height <- outplant_updated |> 
+  group_by(`Original Prop ID`, `Container Type`) |> 
+  filter(Alive_Dead == "Alive") |> 
+  filter(`Date of Processing` == "2023-05-25") |>  
+  summarise(year1height = TreeLength)
+
+#Identifying height of living trees at Year 2 (05-30-2024) -- 371 days since Year 1, 741 days since Outplant Date
+year2_height <- outplant_updated |> 
+  group_by(`Original Prop ID`, `Container Type`) |> 
+  filter(Alive_Dead == "Alive") |> 
+  filter(`Date of Processing` == "2024-05-30") |>  
+  summarise(year2height = TreeLength)
+
+#Identifying height of living trees at Year 3 (05-22-2025) -- 357 days since Year 2, 1098 days since Outplant Date
+year3_height <- outplant_updated |> 
+  group_by(`Original Prop ID`, `Container Type`) |> 
+  filter(Alive_Dead == "Alive") |> 
+  filter(`Date of Processing`=="2025-05-21" | `Date of Processing`=="2025-05-22" | `Date of Processing`=="2025-04-29") |>  
+  summarise(year3height = TreeLength)
+
+#Identifying height of living trees at Year 4 (05-18-2026) -- 361 days since Year 3, 1459 days since Outplant Date
+year4_height <- outplant_updated |> 
+  group_by(`Original Prop ID`, `Container Type`) |> 
+  filter(Alive_Dead == "Alive") |> 
+  filter(`Date of Processing`=="2026-05-18") |>  
+  summarise(year4height = TreeLength)
+
+yearscombined <- list(outplant_height, year1_height, year2_height, year3_height, year4_height)
+
+outplantheights <- yearscombined |> 
+  reduce(left_join, by = "Original Prop ID") 
+
+outplantheights_v3 <- outplantheights |> 
+  select(`Original Prop ID`,`Container Type.x`,outplantheight,year1height,year2height,year3height,year4height) |> 
+  filter(!is.na(year4height))
+
+outplantRGR_v3 <- outplantheights_v3 |> 
+  mutate(rgr = (year4height - outplantheight)/1459)   #1459 days between Outplant Date and Year 4
+
+names(outplantRGR_v3) <- make.names(names(outplantRGR_v3))
+
+epicomparisons <- list(c("BB", "CC"), c("CC", "TP"), c("BB", "TP"))
+
+```
+
+```{r}
+#| echo: false
+
+rgrOUTanova=aov(rgr~Container.Type.x, data=outplantRGR_v3)
+
+summary(rgrOUTanova) #p-value = 0.5, NOT SIGNIFICANT 
+
+tukeyOUTrgr=TukeyHSD(rgrOUTanova, p.adj="holm")
+
+print(tukeyOUTrgr) #No significance
+```
+
+::: callout-tip
+## Interpretation of Statistical Significance
+
+The one-way ANOVA and TukeyHSD post-hoc test reveals that there was no significant difference in relative growth rates based on treatment type.
+:::
+
+```{r}
+#| label: rgr-outplant
+#| fig-cap: "Relative Growth Rate at Outplant"
+#| echo: false
+#| warning: false
+
+ggplot(outplantRGR_v3, aes(x = Container.Type.x, y= rgr, fill = Container.Type.x))+
+  geom_violin(alpha = 0.8)+
+  geom_point(size = 1, alpha = 0.5)+
+  stat_compare_means(comparisons = epicomparisons,
+                     label = "p.signif")+   #"p.signif" for *
+  scale_fill_manual(values = c("BB" = "#7B19C1", "CC"= "#013a63","TP" ="#009E73")) +
+  labs(x = "Container Type",
+       y = "Relative Growth Rate (cm/day)",
+       fill = "Container Type")+
+  theme(plot.title = element_text(hjust = 2)) +
+  theme_minimal()
+```
+:::::
+:::::::
+
+## Biomass Component Analysis
+
+::: panel-tabset
+### Total Biomass Comparison
+
+Using the Kruskal-Wallis non-parametric statistical test and Dunn post-hoc analysis, average desiccated total biomass of each treatment (n = 14 seedlings) were compared to identify if container type had an influence on biomass accumulation.
+
+```{r}
+#| include: false
+#Re-naming columns to be R-friendly
+biomass <- biomass %>%
+  rename(Propagule_ID = `Tag No.`,
+         Container_Type = `Container Type`,
+         Wetleaf_mass = `Wet Leaf Mass (g)`,
+         Dryleaf_mass = `Dry Leaf Mass (g)`,
+         Leaf_diff = `Net Change...7`,
+         Wetstem_mass = `Wet Stem Mass (g)`,
+         Drystem_mass = `Dry Stem Mass (g)`,
+         Stem_diff = `Net Change...10`,
+         WetDR_mass = `Wet DR Mass (g)`,
+         DryDR_mass = `Dry DR Mass (g)`,
+         DR_diff = `Net Change...14`,
+         WetFR_mass = `Wet FR Mass (g)`,
+         DryFR_mass = `Dry FR Mass (g)`,
+         FR_diff = `Net Change...17`,
+         WetCR_mass = `Wet CR Mass (g)`,
+         DryCR_mass = `Dry CR Mass (g)`,
+         CR_diff = `Net Change...20`)
+
+#Making select columns as.factors
+str(biomass)
+biomass$Container_Type <- as.factor(biomass$Container_Type)
+biomass$Propagule_ID <- as.factor(biomass$Propagule_ID)
+
+totalbio <- biomass |> 
+  mutate(TotalBiomass = ShootBiomass+RootBiomass) |> 
+  mutate(TotalBiomass_FRCR = ShootBiomass+RootBiomass_FRCR)
+
+totalbiosummary <- totalbio |>
+  group_by(Container_Type) |> 
+  summarise(meantotal = mean(TotalBiomass),
+            setotal = std.error(TotalBiomass))
+
+biocomparisons <- list(c("BB", "CC"), c("CC", "TP"), c("BB", "TP"))
+```
+
+```{r}
+#| echo: false
+
+kruskal.test(TotalBiomass~Container_Type, data = totalbio) 
+
+dunntotal <- totalbio |> 
+  dunn_test(TotalBiomass~Container_Type, p.adjust.method = "holm") 
+
+print(dunntotal)
+```
+
+CC treatment had the statistically smallest total biomass compared to BB and TP.
+
+```{r}
+#| label: total-biomass
+#| fig-cap: "Total Biomass Based on Container Type"
+#| echo: false
+#| warning: false
+
+ggplot(totalbio, aes(x = Container_Type, y=TotalBiomass, fill = Container_Type))+
+  geom_boxplot(alpha = 0.75)+
+  geom_point(size = 1, alpha = 0.5)+
+  stat_compare_means(comparisons = biocomparisons,
+                     label = "p.signif")+
+  scale_fill_manual(values = c("BB" = "#7B19C1", "CC"= "#013a63","TP" ="#009E73"))+
+  labs(x = "Container Type",
+       y = "Total Biomass (g)",
+       fill = "Container Type")+
+  theme_minimal()
+```
+
+### Biomass Allottment
+
+Average biomass allotment based on container type
+
+```{r}
+#| include: false
+
+ABbiomass <- biomass %>%
+  mutate(DryDR_mass = DryDR_mass*-1) %>%
+  mutate(DryFR_mass = DryFR_mass*-1) %>%
+  mutate(DryCR_mass = DryCR_mass*-1)
+
+ABaverages_dry <- ABbiomass %>%
+  group_by(Container_Type) %>% 
+  dplyr::summarise(
+    mean_leaf = mean(Dryleaf_mass, na.rm = TRUE),
+    mean_stem = mean(Drystem_mass, na.rm = TRUE), ,
+    mean_CR = mean(DryCR_mass, na.rm = TRUE),
+    mean_FR = mean(DryFR_mass, na.rm = TRUE),
+    mean_DR = mean(DryDR_mass, na.rm = TRUE))
+
+#Converting data set into long format for ggplot2
+ABaverages_dry_long <- ABaverages_dry %>%
+  pivot_longer(
+    cols = starts_with("mean"), 
+    names_to = "Average_Biomass", 
+    values_to = "Mass")
+
+#Reordering different variables for aesthetics?
+ABaverages_dry_long$Average_Biomass <- factor(ABaverages_dry_long$Average_Biomass, 
+                                              levels = c("mean_leaf","mean_stem", "mean_CR", "mean_FR", "mean_DR"))
+
+```
+
+```{r}
+#| label: biomass-allotment
+#| fig-cap: "Biomass Allotment Based on Container Type"
+#| echo: false
+#| warning: false
+
+#Graphing (dry) Biomass Allotment
+drybiograph <- ABaverages_dry_long %>%
+  mutate(Average_Biomass = fct_relevel(Average_Biomass,"mean_DR", "mean_FR", "mean_CR", after = Inf)) %>%
+  ggplot(aes(x = Container_Type, y = Mass, fill = Average_Biomass)) +
+  geom_col(position = "stack") +
+  geom_hline(yintercept = 0, color = "black", linewidth = 0.6) +
+  scale_fill_manual(values = c(
+    "mean_stem" = "darkolivegreen2", 
+    "mean_leaf" = "green4",
+    "mean_CR" = "sienna4",
+    "mean_FR" = "peru",
+    "mean_DR" = "lemonchiffon4"))+
+  labs(
+    x = "Container Type",
+    y = "Average Biomass (g)",
+    fill = "Above/Below Biomass")+
+  theme_minimal()
+drybiograph
+```
+:::
+::::::::::::::
