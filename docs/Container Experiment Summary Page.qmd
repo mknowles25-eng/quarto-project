@@ -578,7 +578,7 @@ dunntotal <- totalbio |>
 print(dunntotal)
 ```
 
-CC treatment had the statistically smallest total biomass compared to BB and TP.
+CC treatment had a significantly smaller total biomass compared to TP, but no statistical difference in total biomass compared to BB.
 
 ```{r}
 #| label: total-biomass
